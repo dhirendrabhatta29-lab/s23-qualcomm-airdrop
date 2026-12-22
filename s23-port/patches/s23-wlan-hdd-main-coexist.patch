@@ -1,0 +1,136 @@
+--- /home/dhire/s23-airdrop-build/src/wlan-baseline/qcacld-3.0/core/hdd/src/wlan_hdd_main.c	2026-12-22 13:31:03.066930619 +0000
++++ /home/dhire/s23-airdrop-build/src/wlan-awdl/qcacld-3.0/core/hdd/src/wlan_hdd_main.c	2026-12-22 15:12:29.903530827 +0000
+@@ -2868,12 +2868,23 @@
+  *
+  * Return: None
+  */
++#ifdef FEATURE_MONITOR_MODE_SUPPORT
++static netdev_tx_t hdd_awdl_mon_xmit(struct sk_buff *skb,
++				     struct net_device *dev);
++static int hdd_awdl_mon_set_mac(struct net_device *dev, void *addr);
++static void hdd_awdl_on_mon_open(struct hdd_adapter *adapter);
++static void hdd_awdl_on_mon_stop(struct hdd_adapter *adapter);
++static void hdd_awdl_on_mon_chan(struct hdd_adapter *adapter, uint32_t freq);
++static void hdd_awdl_on_driver_exit(struct hdd_context *hdd_ctx);
++#endif
++
+ static void hdd_mon_mode_ether_setup(struct net_device *dev)
+ {
+ 	dev->header_ops         = NULL;
+ 	dev->type               = ARPHRD_IEEE80211_RADIOTAP;
+ 	dev->hard_header_len    = ETH_HLEN;
+ 	dev->mtu                = ETH_DATA_LEN;
++	dev->max_mtu            = 8192;
+ 	dev->addr_len           = ETH_ALEN;
+ 	dev->tx_queue_len       = 1000; /* Ethernet wants good queues */
+ 	dev->flags              = IFF_BROADCAST|IFF_MULTICAST;
+@@ -2967,6 +2978,7 @@
+ 		ucfg_dp_bbm_apply_independent_policy(hdd_ctx->psoc, &param);
+ 		ucfg_dp_set_current_throughput_level(hdd_ctx->psoc,
+ 						     PLD_BUS_WIDTH_VERY_HIGH);
++		hdd_awdl_on_mon_open(adapter);
+ 	}
+ 
+ 	return ret;
+@@ -5183,6 +5195,9 @@
+ 	 * Notice that hdd_stop_adapter is requested not to close the session
+ 	 * That is intentional to be able to scan if it is a STA/P2P interface
+ 	 */
++#ifdef FEATURE_MONITOR_MODE_SUPPORT
++	hdd_awdl_on_mon_stop(adapter);
++#endif
+ 	hdd_stop_adapter(hdd_ctx, adapter);
+ 
+ 	/* DeInit the adapter. This ensures datapath cleanup as well */
+@@ -6245,10 +6260,12 @@
+ };
+ 
+ #ifdef FEATURE_MONITOR_MODE_SUPPORT
+-/* Monitor mode net_device_ops, does not Tx and most of operations. */
++/* Monitor mode net_device_ops with concurrent AWDL radiotap TX bridge. */
+ static const struct net_device_ops wlan_mon_drv_ops = {
+ 	.ndo_open = hdd_mon_open,
+ 	.ndo_stop = hdd_stop,
++	.ndo_start_xmit = hdd_awdl_mon_xmit,
++	.ndo_set_mac_address = hdd_awdl_mon_set_mac,
+ 	.ndo_get_stats = hdd_get_stats,
+ };
+ 
+@@ -10235,6 +10252,9 @@
+ 
+ 	hdd_enter();
+ 
++#ifdef FEATURE_MONITOR_MODE_SUPPORT
++	hdd_awdl_on_driver_exit(hdd_ctx);
++#endif
+ 	ucfg_dp_wait_complete_tasks();
+ 	wlan_hdd_destroy_mib_stats_lock();
+ 	hdd_debugfs_ini_config_deinit(hdd_ctx);
+@@ -19904,6 +19924,9 @@
+ 			  struct hdd_adapter *adapter, bool rtnl_held)
+ {
+ 	wlan_hdd_release_intf_addr(hdd_ctx, adapter->mac_addr.bytes);
++#ifdef FEATURE_MONITOR_MODE_SUPPORT
++	hdd_awdl_on_mon_stop(adapter);
++#endif
+ 	hdd_stop_adapter(hdd_ctx, adapter);
+ 	hdd_close_adapter(hdd_ctx, adapter, true);
+ 
+@@ -19956,6 +19979,8 @@
+ 		return false;
+ }
+ 
++extern bool hdd_awdl_mon_coexist_owned(void);
++
+ int
+ wlan_hdd_add_monitor_check(struct hdd_context *hdd_ctx,
+ 			   struct hdd_adapter **adapter,
+@@ -19964,6 +19989,7 @@
+ {
+ 	struct hdd_adapter *sta_adapter;
+ 	struct hdd_adapter *mon_adapter;
++	uint8_t *mac_addr;
+ 	uint8_t num_open_session = 0;
+ 	QDF_STATUS status;
+ 	struct hdd_adapter_create_param params = {0};
+@@ -19984,7 +20010,8 @@
+ 		return -EINVAL;
+ 	}
+ 
+-	if (ucfg_mlme_is_sta_mon_conc_supported(hdd_ctx->psoc)) {
++	if (ucfg_mlme_is_sta_mon_conc_supported(hdd_ctx->psoc) &&
++	    !hdd_awdl_mon_coexist_owned()) {
+ 		num_open_session = policy_mgr_mode_specific_connection_count(
+ 						hdd_ctx->psoc,
+ 						PM_STA_MODE,
+@@ -20005,12 +20032,20 @@
+ 
+ 	params.is_add_virtual_iface = 1;
+ 
++	mac_addr = wlan_hdd_get_intf_addr(hdd_ctx, QDF_MONITOR_MODE);
++	if (!mac_addr) {
++		hdd_err("get intf address failed");
++		if (ucfg_pkt_capture_get_mode(hdd_ctx->psoc) !=
++						PACKET_CAPTURE_MODE_DISABLE)
++			hdd_open_p2p_interface(hdd_ctx);
++		return -EINVAL;
++	}
++
+ 	mon_adapter = hdd_open_adapter(hdd_ctx, QDF_MONITOR_MODE, name,
+-				       wlan_hdd_get_intf_addr(
+-				       hdd_ctx,
+-				       QDF_MONITOR_MODE),
++				       mac_addr,
+ 				       name_assign_type, rtnl_held, &params);
+ 	if (!mon_adapter) {
++		wlan_hdd_release_intf_addr(hdd_ctx, mac_addr);
+ 		hdd_err("hdd_open_adapter failed");
+ 		if (ucfg_pkt_capture_get_mode(hdd_ctx->psoc) !=
+ 						PACKET_CAPTURE_MODE_DISABLE)
+@@ -20455,3 +20490,6 @@
+ 
+ module_param_cb(timer_multiplier, &timer_multiplier_ops, NULL, 0644);
+ 
++#ifdef FEATURE_MONITOR_MODE_SUPPORT
++#include "wlan_hdd_awdl.h"
++#endif

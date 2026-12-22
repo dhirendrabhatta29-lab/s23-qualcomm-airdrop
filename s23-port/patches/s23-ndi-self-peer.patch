@@ -1,0 +1,10 @@
+--- /home/dhire/s23-airdrop-build/src/wlan-baseline/qcacld-3.0/components/mlme/core/src/wlan_mlme_vdev_mgr_interface.c	2026-12-22 13:31:02.978930644 +0000
++++ /home/dhire/s23-airdrop-build/src/wlan-awdl/qcacld-3.0/components/mlme/core/src/wlan_mlme_vdev_mgr_interface.c	2026-12-22 14:50:06.297923290 +0000
+@@ -1976,6 +1976,7 @@
+ 
+ 	case WMI_VDEV_TYPE_MONITOR:
+ 	case WMI_VDEV_TYPE_OCB:
++	case WMI_VDEV_TYPE_NDI:
+ 		return true;
+ 
+ 	default:
