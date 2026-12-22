@@ -73,7 +73,7 @@ data class AirDropState(
     val discoverable: Boolean = false,
     val mode: ReceiveMode = ReceiveMode.OFF,
     val preferredMode: ReceiveMode = ReceiveMode.ASK,
-    val deviceName: String = "Razr 60 Ultra",
+    val deviceName: String = "Galaxy S23",
     val downloadDir: String = "/sdcard/Download/AirDrop",
     val channel: Int = 6,
     val freq: Int = 2437,
@@ -204,7 +204,7 @@ object AirDropController {
     ): AirDropState {
         val cmd = buildString {
             append("set-config")
-            append(" --name ").append(shellQuote(deviceName.trim().ifBlank { "Razr 60 Ultra" }))
+            append(" --name ").append(shellQuote(deviceName.trim().ifBlank { "Galaxy S23" }))
             append(" --dir ").append(shellQuote(downloadDir.trim().ifBlank { "/sdcard/Download/AirDrop" }))
             append(" --channel ").append(channel)
             append(" --auto-start ").append(if (autoStart) "1" else "0")
@@ -227,7 +227,7 @@ object AirDropController {
     suspend fun browse(seconds: Int = 5): Pair<List<AirDropPeer>, String?> {
         val res = runCtl("browse $seconds", timeoutMs = (seconds + 15) * 1000L)
         if (res.exitCode == 127) {
-            return emptyList<AirDropPeer>() to "Magisk module razr-airdrop is not installed."
+            return emptyList<AirDropPeer>() to "AirDrop module is not installed."
         }
         if (res.exitCode == -1) {
             return emptyList<AirDropPeer>() to "Root (su) is unavailable."
@@ -383,7 +383,7 @@ object AirDropController {
             return AirDropState(
                 moduleInstalled = false,
                 rootAvailable = true,
-                lastError = "Flash razr-airdrop-magisk zip in Magisk / KernelSU and reboot.",
+                lastError = "Flash s23-airdrop-ksu zip in KernelSU / Magisk and reboot.",
             )
         }
         val jsonLine = extractJsonLine(res.stdout)
@@ -450,7 +450,7 @@ object AirDropController {
             discoverable = obj.optBoolean("discoverable", false),
             mode = ReceiveMode.fromWire(obj.optString("mode", "off")),
             preferredMode = ReceiveMode.fromWire(obj.optString("preferred_mode", "ask")),
-            deviceName = obj.optString("device_name", "Razr 60 Ultra"),
+            deviceName = obj.optString("device_name", "Galaxy S23"),
             downloadDir = obj.optString("download_dir", "/sdcard/Download/AirDrop"),
             channel = obj.optInt("channel", 6),
             freq = obj.optInt("freq", 2437),

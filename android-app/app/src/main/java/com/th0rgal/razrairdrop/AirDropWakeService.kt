@@ -13,26 +13,43 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * Foreground service (connectedDevice) that keeps Apple Continuity BLE wake
- * advertising alive while the Razr is Discoverable, preventing Android 15 /
- * Motorola's app freezer from freezing the process and tearing down BLE.
+ * advertising alive while this device is Discoverable.
  */
 class AirDropWakeService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            AirDropBleWake.stopInternal()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                AirDropBleWake.stopInternal()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_TURN_OFF_ALL -> {
+                AirDropBleWake.stopInternal()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                CoroutineScope(Dispatchers.IO).launch {
+                    runCatching { AirDropController.setMode(ReceiveMode.OFF, applicationContext) }
+                    stopSelf()
+                }
+                return START_NOT_STICKY
+            }
         }
 
         ensureChannel()
-        val notification = buildNotification()
+        val deviceName = AirDropController.readCachedState()?.deviceName
+            ?.trim()
+            ?.takeIf { it.isNotBlank() && !it.contains("Razr", ignoreCase = true) }
+            ?: "Galaxy S23"
+        val notification = buildNotification(deviceName)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(
@@ -67,35 +84,48 @@ class AirDropWakeService : Service() {
                 "AirDrop Discoverable",
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Keeps Apple AirDrop BLE wake active while discoverable"
+                description = "Quiet indicator shown only while AirDrop is discoverable"
                 setShowBadge(false)
+                enableLights(false)
+                enableVibration(false)
+                setSound(null, null)
             }
             nm.createNotificationChannel(ch)
         }
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(deviceName: String): Notification {
         val openIntent = PendingIntent.getActivity(
             this,
             0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val turnOffIntent = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, AirDropWakeService::class.java).setAction(ACTION_TURN_OFF_ALL),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_qs_airdrop)
             .setContentTitle("AirDrop Discoverable")
-            .setContentText("Nearby Apple devices can find and send files to Razr 60 Ultra")
+            .setContentText("Nearby Apple devices can find and send files to $deviceName")
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
             .setSilent(true)
+            .setShowWhen(false)
             .setContentIntent(openIntent)
+            .addAction(0, "Turn Off", turnOffIntent)
             .build()
     }
 
     companion object {
         private const val TAG = "AirDropWakeService"
-        private const val CHANNEL_ID = "airdrop_discoverable"
+        private const val CHANNEL_ID = "airdrop_discoverable_min"
         private const val NOTIF_ID = 4201
         private const val ACTION_STOP = "com.th0rgal.razrairdrop.WAKE_STOP"
+        private const val ACTION_TURN_OFF_ALL = "com.th0rgal.razrairdrop.WAKE_TURN_OFF_ALL"
         private const val EXTRA_LOW_POWER = "low_power"
 
         fun sync(context: Context, active: Boolean, lowPower: Boolean) {

@@ -120,12 +120,12 @@ object AirDropBleWake {
         }
 
         val advertiseMode = if (lowPower) {
-            AdvertiseSettings.ADVERTISE_MODE_BALANCED
+            AdvertiseSettings.ADVERTISE_MODE_LOW_POWER
         } else {
             AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
         }
         val txPowerLevel = if (lowPower) {
-            AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM
+            AdvertiseSettings.ADVERTISE_TX_POWER_LOW
         } else {
             AdvertiseSettings.ADVERTISE_TX_POWER_HIGH
         }
@@ -143,7 +143,7 @@ object AirDropBleWake {
             .addManufacturerData(APPLE_COMPANY_ID, AIRDROP_WAKE_PAYLOAD)
             .build()
 
-        val modeLabel = if (lowPower) "balanced/medium" else "low-latency/high"
+        val modeLabel = if (lowPower) "low-power/low" else "low-latency/high"
         val cb = object : AdvertiseCallback() {
             override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
                 Log.i(TAG, "Apple AirDrop BLE wake advertising started ($modeLabel)")

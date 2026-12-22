@@ -1,14 +1,14 @@
 #!/system/bin/sh
-# Magisk / KernelSU module installer for Razr 60 Ultra Native AirDrop (RAM-only)
+# Magisk / KernelSU module installer for Galaxy S23 (SM-S911B) Native AirDrop (RAM-only)
 SKIPUNZIP=0
 
 ui_print "*************************************************"
-ui_print " Razr 60 Ultra — Native AirDrop (AWDL / owly)"
+ui_print " Galaxy S23 (SM-S911B) — Native AirDrop (AWDL / owly)"
 ui_print " RAM-only module: zero /vendor or /boot edits"
 ui_print "*************************************************"
 
-if [ ! -f "$MODPATH/qca_cld3_peach_v2-awdl.ko" ]; then
-  abort "! Missing qca_cld3_peach_v2-awdl.ko in module zip"
+if [ ! -f "$MODPATH/qca_cld3_qca6490-awdl.ko" ]; then
+  abort "! Missing qca_cld3_qca6490-awdl.ko in module zip"
 fi
 
 if [ ! -f "$MODPATH/bin/owly" ]; then
